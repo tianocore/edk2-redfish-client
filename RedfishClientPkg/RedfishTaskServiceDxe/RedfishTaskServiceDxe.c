@@ -307,11 +307,12 @@ RedfishTaskHandler (
   if (EFI_ERROR (Status)) {
     if (Status == EFI_NOT_FOUND) {
       DEBUG ((REDFISH_TASK_DEBUG, "%a: no callback handler for task: %s\n", __func__, TargetUri));
-      return EFI_SUCCESS;
+      Status = EFI_SUCCESS;
+      goto ON_RELEASE;
     }
 
     DEBUG ((DEBUG_ERROR, "%a: failed to find callback handler for task: %s:%r\n", __func__, TargetUri, Status));
-    return Status;
+    goto ON_RELEASE;
   }
 
   //
