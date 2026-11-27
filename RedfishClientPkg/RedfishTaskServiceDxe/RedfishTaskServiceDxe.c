@@ -451,6 +451,7 @@ RedfishTaskServiceDispatch (
   //
   // Go through task array
   //
+  Status = EFI_SUCCESS;
   EDKII_JSON_ARRAY_FOREACH (TaskArray, Index, Value) {
     if (RedfishNoLinksSupported (Private->RedfishService)) {
       Status = RedfishTaskHandler (Private, Value);
