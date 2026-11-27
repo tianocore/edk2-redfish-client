@@ -338,6 +338,8 @@ RedfishBiosAttributeRegistryCallback (
   BiosSchemaVersion       = NULL;
   BiosResource            = NULL;
 
+  ZeroMem (&Response, sizeof (REDFISH_RESPONSE));
+
   //
   // Save in private structure.
   //
