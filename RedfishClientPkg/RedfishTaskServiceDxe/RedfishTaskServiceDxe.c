@@ -468,6 +468,7 @@ RedfishTaskServiceDispatch (
 
       TaskObj = RedfishTaskGetObjectFromUri (Private->RedfishService, TaskUri);
       if (TaskObj == NULL) {
+        FreePool (TaskUri);
         continue;
       }
 
