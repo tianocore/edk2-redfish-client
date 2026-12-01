@@ -283,7 +283,7 @@ RedfishGetProtocolFeatures (
 
 ON_RELEASE:
 
-  if (VersionString == NULL) {
+  if (VersionString != NULL) {
     FreePool (VersionString);
   }
 

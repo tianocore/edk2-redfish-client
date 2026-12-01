@@ -318,6 +318,7 @@ HandleCollectionResource (
                                           );
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "%a: ToStructure() failed: %r\n", __func__, Status));
+    EfiBootManagerFreeLoadOptions (BootOptions, BootOptionCount);
     return Status;
   }
 
