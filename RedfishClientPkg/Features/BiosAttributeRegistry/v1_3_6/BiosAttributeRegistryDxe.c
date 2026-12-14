@@ -84,6 +84,7 @@ ProvisionAttributeRegistry (
   }
 
   FreePool (JsonString);
+  JsonString = NULL;
 
   //
   // Add other properties to BIOS AttributeRegistry CS.
