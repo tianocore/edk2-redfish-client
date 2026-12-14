@@ -307,11 +307,12 @@ RedfishTaskHandler (
   if (EFI_ERROR (Status)) {
     if (Status == EFI_NOT_FOUND) {
       DEBUG ((REDFISH_TASK_DEBUG, "%a: no callback handler for task: %s\n", __func__, TargetUri));
-      return EFI_SUCCESS;
+      Status = EFI_SUCCESS;
+      goto ON_RELEASE;
     }
 
     DEBUG ((DEBUG_ERROR, "%a: failed to find callback handler for task: %s:%r\n", __func__, TargetUri, Status));
-    return Status;
+    goto ON_RELEASE;
   }
 
   //
@@ -450,6 +451,7 @@ RedfishTaskServiceDispatch (
   //
   // Go through task array
   //
+  Status = EFI_SUCCESS;
   EDKII_JSON_ARRAY_FOREACH (TaskArray, Index, Value) {
     if (RedfishNoLinksSupported (Private->RedfishService)) {
       Status = RedfishTaskHandler (Private, Value);
@@ -466,6 +468,7 @@ RedfishTaskServiceDispatch (
 
       TaskObj = RedfishTaskGetObjectFromUri (Private->RedfishService, TaskUri);
       if (TaskObj == NULL) {
+        FreePool (TaskUri);
         continue;
       }
 

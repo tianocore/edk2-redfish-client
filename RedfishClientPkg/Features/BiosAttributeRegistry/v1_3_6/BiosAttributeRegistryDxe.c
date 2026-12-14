@@ -84,6 +84,7 @@ ProvisionAttributeRegistry (
   }
 
   FreePool (JsonString);
+  JsonString = NULL;
 
   //
   // Add other properties to BIOS AttributeRegistry CS.
@@ -102,11 +103,6 @@ ProvisionAttributeRegistry (
     goto RELEASE_RESOURCE;
   }
 
-  JsonStructProtocol->DestoryStructure (
-                        JsonStructProtocol,
-                        (EFI_REST_JSON_STRUCTURE_HEADER *)AttributeRegistry
-                        );
-
   Status = RedfishHttpPutResource (Private->RedfishService, Private->Uri, JsonString, &Response);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "%a: PUT BIOS Attribute Registry failed: %r\n", __func__, Status));
@@ -123,7 +119,10 @@ RELEASE_RESOURCE:
   }
 
   if (AttributeRegistry != NULL) {
-    FreePool (AttributeRegistry);
+    JsonStructProtocol->DestoryStructure (
+                          JsonStructProtocol,
+                          (EFI_REST_JSON_STRUCTURE_HEADER *)AttributeRegistry
+                          );
   }
 
   return Status;
@@ -337,6 +336,8 @@ RedfishBiosAttributeRegistryCallback (
   BiosSchemaType          = NULL;
   BiosSchemaVersion       = NULL;
   BiosResource            = NULL;
+
+  ZeroMem (&Response, sizeof (REDFISH_RESPONSE));
 
   //
   // Save in private structure.
