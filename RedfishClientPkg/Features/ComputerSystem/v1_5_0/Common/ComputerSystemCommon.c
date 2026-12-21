@@ -1784,6 +1784,7 @@ RedfishIdentifyResourceCommon (
   EFI_STRING                                   EndOfChar;
   REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG_LIST  ConfigLangList;
   CHAR8                                        *PatchedJson;
+  REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG       SystemRoute;
 
   PatchedJson = NULL;
 
@@ -1803,14 +1804,28 @@ RedfishIdentifyResourceCommon (
 
   if (Supported) {
     Status = RedfishFeatureGetUnifiedArrayTypeConfigureLang (RESOURCE_SCHEMA, RESOURCE_SCHEMA_VERSION, CONFIG_LANG_ARRAY_PATTERN, &ConfigLangList);
-    if (EFI_ERROR (Status)) {
-      DEBUG ((DEBUG_ERROR, "%a: RedfishFeatureGetUnifiedArrayTypeConfigureLang failed: %r\n", __func__, Status));
+    if ((Status == EFI_NOT_FOUND) || (!EFI_ERROR (Status) && (ConfigLangList.Count == 0))) {
+      //
+      // UUID identity is already verified. A System with no local settings still
+      // owns child resources such as Bios. This is a local instance identifier;
+      // the actual resource URI remains the discovered collection member link.
+      //
+      SystemRoute.Index         = 1;
+      SystemRoute.ConfigureLang = L"/Systems/{1}";
+      ConfigLangList.Count      = 1;
+      ConfigLangList.List       = &SystemRoute;
+      Status                    = RedfishSetRedfishUri (SystemRoute.ConfigureLang, Private->Uri);
+      if (!EFI_ERROR (Status)) {
+        Status = EdkIIRedfishResourceSetConfigureLang (mRedfishResourceConfigProtocolHandle, &ConfigLangList);
+      }
+
+      DEBUG ((DEBUG_MANAGEABILITY, "%a: UUID matched; return child-resource route without ComputerSystem settings: %r\n", __func__, Status));
       return Status;
     }
 
-    if (ConfigLangList.Count == 0) {
-      DEBUG ((DEBUG_MANAGEABILITY, "%a:  No platform Redfish ConfigureLang found for %s\n", __func__, Private->Uri));
-      return EFI_SUCCESS;
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "%a: RedfishFeatureGetUnifiedArrayTypeConfigureLang failed: %r\n", __func__, Status));
+      return Status;
     }
 
     EndOfChar = StrStr (ConfigLangList.List[0].ConfigureLang, L"}");
@@ -1837,14 +1852,17 @@ RedfishIdentifyResourceCommon (
     //
     // Keep URI and ConfigLang mapping
     //
-    RedfishSetRedfishUri (ConfigLangList.List[0].ConfigureLang, Private->Uri);
+    Status = RedfishSetRedfishUri (ConfigLangList.List[0].ConfigureLang, Private->Uri);
     //
     // Set the configuration language in the RESOURCE_INFORMATION_EXCHANGE.
     // This information is sent back to the parent resource (e.g. the collection driver).
     //
-    EdkIIRedfishResourceSetConfigureLang (mRedfishResourceConfigProtocolHandle, &ConfigLangList);
+    if (!EFI_ERROR (Status)) {
+      Status = EdkIIRedfishResourceSetConfigureLang (mRedfishResourceConfigProtocolHandle, &ConfigLangList);
+    }
+
     DestroyConfiglanguageList (&ConfigLangList);
-    return EFI_SUCCESS;
+    return Status;
   }
 
   return EFI_UNSUPPORTED;
