@@ -618,6 +618,8 @@ ApplyFeatureSettingsVagueType (
   )
 {
   EFI_STATUS                    Status;
+  EFI_STATUS                    Result;
+  CHAR8                         *OriginalString;
   UINTN                         StrSize;
   CHAR8                         *ConfigureLangAscii;
   CHAR8                         *ConfigureLangKeyAscii;
@@ -646,8 +648,18 @@ ApplyFeatureSettingsVagueType (
     return Status;
   }
 
+  Result               = EFI_SUCCESS;
   CurrentVagueValuePtr = VagueValuePtr;
   while (CurrentVagueValuePtr != NULL) {
+    Status                = EFI_SUCCESS;
+    ConfigureLangKeyAscii = NULL;
+    ConfigureKeyLang      = NULL;
+    OriginalString        = NULL;
+    if (IS_EMPTY_STRING (CurrentVagueValuePtr->KeyNamePtr) || (CurrentVagueValuePtr->Value == NULL)) {
+      Status = EFI_COMPROMISED_DATA;
+      goto ErrorContinue;
+    }
+
     //
     // Generate ConfigureLang with the key name
     //
@@ -656,6 +668,7 @@ ApplyFeatureSettingsVagueType (
     ConfigureLangKeyAscii = AllocateZeroPool (StrSize);
     ConfigureKeyLang      = AllocateZeroPool (StrSize * sizeof (CHAR16));
     if ((ConfigureLangKeyAscii == NULL) || (ConfigureKeyLang == NULL)) {
+      Status = EFI_OUT_OF_RESOURCES;
       DEBUG ((DEBUG_ERROR, "%a: Generate ConfigureLang of vague key of %a.%a %s %a failed!\n", __func__, Schema, Version, ConfigureLang, CurrentVagueValuePtr->KeyNamePtr));
       goto ErrorContinue;
     }
@@ -670,12 +683,28 @@ ApplyFeatureSettingsVagueType (
     // Initial property data type and value.
     //
     if (CurrentVagueValuePtr->Value->DataType == RedfishCS_Vague_DataType_String) {
+      if (CurrentVagueValuePtr->Value->DataValue.CharPtr == NULL) {
+        Status = EFI_UNSUPPORTED;
+        goto ErrorContinue;
+      }
+
       PropertyDatatype = RedfishValueTypeString;
     } else if (CurrentVagueValuePtr->Value->DataType == RedfishCS_Vague_DataType_Bool) {
+      if (CurrentVagueValuePtr->Value->DataValue.BoolPtr == NULL) {
+        Status = EFI_UNSUPPORTED;
+        goto ErrorContinue;
+      }
+
       PropertyDatatype = RedfishValueTypeBoolean;
     } else if (CurrentVagueValuePtr->Value->DataType == RedfishCS_Vague_DataType_Int64) {
+      if (CurrentVagueValuePtr->Value->DataValue.Int64Ptr == NULL) {
+        Status = EFI_UNSUPPORTED;
+        goto ErrorContinue;
+      }
+
       PropertyDatatype = RedfishValueTypeInteger;
     } else {
+      Status = EFI_UNSUPPORTED;
       DEBUG ((DEBUG_ERROR, "%a: %a.%a %s Unsupported Redfish property data type\n", __func__, Schema, Version, ConfigureLang));
       goto ErrorContinue;
     }
@@ -687,7 +716,12 @@ ApplyFeatureSettingsVagueType (
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "%a: %a.%a %s failed: %r\n", __func__, Schema, Version, ConfigureKeyLang, Status));
     } else {
+      if (RedfishValue.Type == RedfishValueTypeString) {
+        OriginalString = RedfishValue.Value.Buffer;
+      }
+
       if (RedfishValue.Type != PropertyDatatype) {
+        Status = EFI_UNSUPPORTED;
         DEBUG ((DEBUG_ERROR, "%a: %a.%a %s mismatched data type\n", __func__, Schema, Version, ConfigureKeyLang));
         goto ErrorContinue;
       }
@@ -701,7 +735,6 @@ ApplyFeatureSettingsVagueType (
           // Apply settings from redfish
           //
           DEBUG ((DEBUG_MANAGEABILITY, "%a: %a.%a apply %s from %a to %a\n", __func__, Schema, Version, ConfigureKeyLang, RedfishValue.Value.Buffer, CurrentVagueValuePtr->Value->DataValue.CharPtr));
-          FreePool (RedfishValue.Value.Buffer);
           RedfishValue.Value.Buffer = CurrentVagueValuePtr->Value->DataValue.CharPtr;
           Status                    = RedfishPlatformConfigSetValue (Schema, Version, ConfigureKeyLang, &RedfishValue);
           if (!EFI_ERROR (Status)) {
@@ -771,12 +804,21 @@ ApplyFeatureSettingsVagueType (
           DEBUG ((DEBUG_MANAGEABILITY, "%a, %a.%a %s value is: 0x%lx\n", __func__, Schema, Version, ConfigureKeyLang, RedfishValue.Value.Integer));
         }
       } else {
+        Status = EFI_UNSUPPORTED;
         DEBUG ((DEBUG_ERROR, "%a: %a.%a %s Unsupported Redfish property data type\n", __func__, Schema, Version, ConfigureLang));
         goto ErrorContinue;
       }
     }
 
 ErrorContinue:;
+    if (EFI_ERROR (Status) && !EFI_ERROR (Result)) {
+      Result = Status;
+    }
+
+    if (OriginalString != NULL) {
+      FreePool (OriginalString);
+    }
+
     if (ConfigureLangKeyAscii != NULL) {
       FreePool (ConfigureLangKeyAscii);
       ConfigureLangKeyAscii = NULL;
@@ -802,7 +844,7 @@ ErrorContinue:;
     FreePool (ConfigureKeyLang);
   }
 
-  return EFI_SUCCESS;
+  return Result;
 }
 
 /**
@@ -3170,12 +3212,14 @@ GetPropertyVagueValue (
   UINTN                         ConfigListCountIndex;
   UINTN                         ListCount;
 
-  if (IS_EMPTY_STRING (Schema) || IS_EMPTY_STRING (Version) || IS_EMPTY_STRING (ConfigureLang) || IS_EMPTY_STRING (PropertyName)) {
+  if (IS_EMPTY_STRING (Schema) || IS_EMPTY_STRING (Version) || IS_EMPTY_STRING (ConfigureLang) || IS_EMPTY_STRING (PropertyName) || (NumberOfValues == NULL)) {
     return NULL;
   }
 
+  *NumberOfValues            = 0;
   ListCount                  = 0;
-  FirstEmptyPropKeyValueList = 0;
+  FirstEmptyPropKeyValueList = NULL;
+  ConfigureLangList          = NULL;
   //
   // Configure Language buffer.
   //

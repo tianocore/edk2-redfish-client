@@ -980,6 +980,7 @@ EdkIIRedfishResourceSetConfigureLang (
   EFI_STATUS                                       Status;
   UINTN                                            Index;
   EDKII_REDFISH_FEATURE_INTERCHANGE_DATA_PROTOCOL  *Interface;
+  REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG_LIST      NewList;
 
   if ((ImageHandle == NULL) || (ConfigLangList == NULL)) {
     return EFI_INVALID_PARAMETER;
@@ -999,22 +1000,48 @@ EdkIIRedfishResourceSetConfigureLang (
     return Status;
   }
 
-  Interface->ResourceInformationExchage->ReturnedInformation.Type                        = InformationTypeCollectionMemberConfigLanguage;
-  Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList.Count = ConfigLangList->Count;
-  Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList.List  =
-    AllocateZeroPool (sizeof (REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG) * ConfigLangList->Count);
-  if (Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList.List == NULL) {
-    DEBUG ((DEBUG_ERROR, "%a: Fail to allocate memory for REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG.\n", __func__));
+  if (Interface->ResourceInformationExchage == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if (ConfigLangList->Count > MAX_UINTN / sizeof (*NewList.List)) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  // Publish only a complete copy. Allocation failures must not leave a route
+  // with a nonzero count and a NULL list or configuration language.
+  NewList.Count = ConfigLangList->Count;
+  NewList.List  = AllocateZeroPool (sizeof (*NewList.List) * NewList.Count);
+  if (NewList.List == NULL) {
     return EFI_OUT_OF_RESOURCES;
   }
 
   for (Index = 0; Index < ConfigLangList->Count; Index++) {
-    Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList.List[Index].Index         = ConfigLangList->List[Index].Index;
-    Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList.List[Index].ConfigureLang =
-      (EFI_STRING)AllocateCopyPool (StrSize (ConfigLangList->List[Index].ConfigureLang), (VOID *)ConfigLangList->List[Index].ConfigureLang);
+    if (IS_EMPTY_STRING (ConfigLangList->List[Index].ConfigureLang)) {
+      Status = EFI_INVALID_PARAMETER;
+      goto ON_ERROR;
+    }
+
+    NewList.List[Index].Index         = ConfigLangList->List[Index].Index;
+    NewList.List[Index].ConfigureLang =
+      AllocateCopyPool (StrSize (ConfigLangList->List[Index].ConfigureLang), ConfigLangList->List[Index].ConfigureLang);
+    if (NewList.List[Index].ConfigureLang == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      goto ON_ERROR;
+    }
   }
 
+  if (Interface->ResourceInformationExchage->ReturnedInformation.Type == InformationTypeCollectionMemberConfigLanguage) {
+    DestroyConfiglanguageList (&Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList);
+  }
+
+  Interface->ResourceInformationExchage->ReturnedInformation.ConfigureLanguageList = NewList;
+  Interface->ResourceInformationExchage->ReturnedInformation.Type                  = InformationTypeCollectionMemberConfigLanguage;
   return EFI_SUCCESS;
+
+ON_ERROR:
+  DestroyConfiglanguageList (&NewList);
+  return Status;
 }
 
 /**

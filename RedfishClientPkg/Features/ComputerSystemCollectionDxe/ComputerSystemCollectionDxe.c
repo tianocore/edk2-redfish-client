@@ -22,8 +22,7 @@ HandleResource (
   EFI_STATUS           Status;
   REDFISH_SCHEMA_INFO  SchemaInfo;
   EFI_STRING           ConfigLang;
-  EFI_STRING           ReturnedConfigLang;
-  UINTN                Index;
+  BOOLEAN              HasHistory;
 
   if ((Private == NULL) || IS_EMPTY_STRING (Uri)) {
     return EFI_INVALID_PARAMETER;
@@ -47,54 +46,31 @@ HandleResource (
   //
   DEBUG ((REDFISH_DEBUG_TRACE, "%a: Identify for %s\n", __func__, Uri));
   ConfigLang = RedfishGetConfigLanguage (Uri);
-  if (ConfigLang == NULL) {
-    Status = EdkIIRedfishResourceConfigIdentify (&SchemaInfo, Uri, NULL, Private->InformationExchange);
-    if (EFI_ERROR (Status)) {
-      if (Status == EFI_UNSUPPORTED) {
-        DEBUG ((DEBUG_MANAGEABILITY, "%a: \"%s\" is not handled by us\n", __func__, Uri));
-        return EFI_SUCCESS;
-      } else if (Status == EFI_NOT_FOUND) {
-        DEBUG ((DEBUG_MANAGEABILITY, "%a: \"%s\" has nothing to handle\n", __func__, Uri));
-        RedfishSetRedfishUri (L"/Systems/{1}", Uri);
-        return EFI_SUCCESS;
-      }
+  HasHistory = (ConfigLang != NULL);
+  if (ConfigLang != NULL) {
+    FreePool (ConfigLang);
+  }
 
-      DEBUG ((DEBUG_ERROR, "%a: fail to identify resource: \"%s\": %r\n", __func__, Uri, Status));
-      return Status;
+  //
+  // A cached URI does not establish identity. Revalidate every member and obtain
+  // its child-resource route from the UUID-verified ComputerSystem driver.
+  //
+  Status = EdkIIRedfishResourceConfigIdentify (&SchemaInfo, Uri, NULL, Private->InformationExchange);
+  if (EFI_ERROR (Status)) {
+    if ((Status == EFI_UNSUPPORTED) || (Status == EFI_NOT_FOUND)) {
+      DEBUG ((DEBUG_MANAGEABILITY, "%a: \"%s\" is not handled by us: %r\n", __func__, Uri, Status));
+      return EFI_SUCCESS;
     }
 
+    DEBUG ((DEBUG_ERROR, "%a: fail to identify resource: \"%s\": %r\n", __func__, Uri, Status));
+    return Status;
+  }
+
+  if (!HasHistory) {
     //
-    // When there is no history record in UEFI variable, this is first boot or
-    // system is reset by defaulting command. The pending setting on BMC may be
-    // a stale value so we will ignore pending settings in BMC.
+    // Preserve the first-boot handling of this resource's pending settings.
     //
     DEBUG ((REDFISH_DEBUG_TRACE, "%a: system has been reset to default setting. Ignore pending settings because they may be stale values\n", __func__));
-  } else {
-    DEBUG ((REDFISH_DEBUG_TRACE, "%a: history record found: %s\n", __func__, ConfigLang));
-    //
-    // Set exchange information
-    //
-    Status = GetArrayIndexFromArrayTypeConfigureLang (ConfigLang, &ReturnedConfigLang, &Index);
-    if (!EFI_ERROR (Status) || (Status == EFI_NOT_FOUND)) {
-      Private->InformationExchange->ReturnedInformation.Type                        = InformationTypeCollectionMemberConfigLanguage;
-      Private->InformationExchange->ReturnedInformation.ConfigureLanguageList.Count = 1;
-      Private->InformationExchange->ReturnedInformation.ConfigureLanguageList.List  =
-        AllocateZeroPool (sizeof (REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG));
-
-      if (Private->InformationExchange->ReturnedInformation.ConfigureLanguageList.List == NULL) {
-        DEBUG ((DEBUG_ERROR, "%a: Fail to allocate memory for REDFISH_FEATURE_ARRAY_TYPE_CONFIG_LANG.\n", __func__));
-        FreePool (ReturnedConfigLang);
-        FreePool (ConfigLang);
-        return EFI_OUT_OF_RESOURCES;
-      }
-
-      Private->InformationExchange->ReturnedInformation.ConfigureLanguageList.List[0].Index         = Index;
-      Private->InformationExchange->ReturnedInformation.ConfigureLanguageList.List[0].ConfigureLang = ReturnedConfigLang;
-    } else {
-      DEBUG ((DEBUG_ERROR, "%a: GetArrayIndexFromArrayTypeConfigureLang fail: %r\n", __func__, Status));
-    }
-
-    FreePool (ConfigLang);
   }
 
   //
@@ -103,7 +79,7 @@ HandleResource (
   //
   DEBUG ((REDFISH_DEBUG_TRACE, "%a Check for %s\n", __func__, Uri));
   Status = EdkIIRedfishResourceConfigCheck (&SchemaInfo, Uri, NULL);
-  if ((ConfigLang == NULL) || EFI_ERROR (Status)) {
+  if (!HasHistory || EFI_ERROR (Status)) {
     if (Status == EFI_UNSUPPORTED) {
       DEBUG ((REDFISH_DEBUG_TRACE, "%a: \"%s\" has no attribute that is handled by us\n", __func__, Uri));
       return EFI_SUCCESS;
